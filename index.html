@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>收據 OCR</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    margin: 0; padding: 20px;
+    background: #f5f5f5;
+    color: #333;
+  }
+  h1 { text-align: center; font-size: 1.4rem; margin-bottom: 8px; }
+  .subtitle { text-align: center; color: #666; font-size: 0.9rem; margin-bottom: 24px; }
+  .card {
+    background: white;
+    border-radius: 16px;
+    padding: 24px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    max-width: 480px;
+    margin: 0 auto;
+  }
+  input[type="file"] { display: none; }
+  .btn {
+    display: block;
+    width: 100%;
+    padding: 16px;
+    font-size: 1.1rem;
+    border: none;
+    border-radius: 12px;
+    background: #007AFF;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+    margin-bottom: 12px;
+  }
+  .btn:active { background: #0056b3; }
+  .btn.secondary { background: #34C759; }
+  .btn.toggle {
+    background: #e0e0e0;
+    color: #333;
+  }
+  .btn.toggle.active {
+    background: #FF9500;
+    color: white;
+  }
+  #preview {
+    width: 100%;
+    max-height: 240px;
+    object-fit: contain;
+    border-radius: 12px;
+    margin: 12px 0;
+    display: none;
+    background: #eee;
+  }
+  #result {
+    margin-top: 16px;
+    padding: 16px;
+    border-radius: 12px;
+    font-size: 0.95rem;
+    display: none;
+    line-height: 1.5;
+  }
+  .success { background: #e8f5e9; color: #2e7d32; }
+  .warning { background: #fff8e1; color: #f57c00; }
+  .error { background: #ffebee; color: #c62828; }
+  .loading { text-align: center; color: #666; display: none; margin: 12px 0; }
+</style>
+</head>
+<body>
+  <h1>收據 OCR</h1>
+  <div class="subtitle">拍照後自動寫入 Excel</div>
+
+  <div class="card">
+    <button class="btn toggle" id="multiplyBtn" onclick="toggleMultiply()">金額 × 1.18（內地收據）</button>
+
+    <button class="btn" onclick="document.getElementById('camera').click()">拍照 / 選擇圖片</button>
+    <input type="file" id="camera" accept="image/*" capture="environment">
+
+    <img id="preview" alt="預覽">
+
+    <div class="loading" id="loading">辨識中，請稍候...</div>
+
+    <div id="result"></div>
+  </div>
+
+<script>
+const fileInput = document.getElementById('camera');
+const preview = document.getElementById('preview');
+const resultDiv = document.getElementById('result');
+const loading = document.getElementById('loading');
+const multiplyBtn = document.getElementById('multiplyBtn');
+let multiply = false;
+
+function toggleMultiply() {
+  multiply = !multiply;
+  multiplyBtn.classList.toggle('active', multiply);
+  multiplyBtn.textContent = multiply ? '金額 × 1.18（已開啟）' : '金額 × 1.18（內地收據）';
+}
+
+fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  // 預覽
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    preview.src = ev.target.result;
+    preview.style.display = 'block';
+  };
+  reader.readAsDataURL(file);
+
+  // 上傳
+  resultDiv.style.display = 'none';
+  loading.style.display = 'block';
+
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('multiply', multiply ? '1' : '0');
+
+  try {
+    const res = await fetch('/upload', {
+      method: 'POST',
+      body: formData
+    });
+    const data = await res.json();
+
+    loading.style.display = 'none';
+    resultDiv.style.display = 'block';
+
+    if (!data.success) {
+      resultDiv.className = 'error';
+      resultDiv.innerHTML = '❌ ' + data.message;
+      return;
+    }
+
+    const multiplyNote = data.multiplied ? '<br><small>（已 ×1.18）</small>' : '';
+
+    if (data.status === 'unclassified') {
+      resultDiv.className = 'warning';
+      resultDiv.innerHTML = `
+        ⚠️ ${data.message}<br><br>
+        <strong>金額：</strong> ${data.amount} HKD<br>
+        <strong>日期：</strong> ${data.date}<br>
+        <strong>分類：</strong> ${data.category}
+        ${multiplyNote}
+      `;
+    } else {
+      resultDiv.className = 'success';
+      resultDiv.innerHTML = `
+        ✅ ${data.message}<br><br>
+        <strong>金額：</strong> ${data.amount} HKD<br>
+        <strong>日期：</strong> ${data.date}<br>
+        <strong>分類：</strong> ${data.category}
+        ${multiplyNote}
+      `;
+    }
+  } catch (err) {
+    loading.style.display = 'none';
+    resultDiv.style.display = 'block';
+    resultDiv.className = 'error';
+    resultDiv.innerHTML = '❌ 連線失敗，請確認電腦服務是否正在運行';
+  }
+
+  // 清空 input 以便連續拍照
+  fileInput.value = '';
+});
+</script>
+</body>
+</html>
